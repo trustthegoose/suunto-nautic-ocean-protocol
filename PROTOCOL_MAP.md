@@ -469,6 +469,21 @@ pages over ~6 min with replies up to 4.9 s late, all answered until the link die
 bytes read byte-identical to the start of a full stream. Paging runs ~2.5 KB/s against ~7 KB/s for
 the stream. [wire]
 
+**Why chunks are lost: the watch discards what the link can't carry.** Test 2026-11-30, Nautic,
+nRF52840 dongle with Bumble as the only host, 45 ms interval, 1M PHY, one 1,448,914-byte dive per
+run, watch and dongle still: about 8 in apart, 0 of 5,212 chunks lost (two runs, 5.5 kB/s). At
+12 ft in line of sight the stream still ran to the dive's end offset, at the watch's pace, but
+45% of chunks never arrived (0.46 kB/s); turning the dongle to face the watch cut that to 17.5%,
+and standing the watch on edge to 10% (5 min run). The dongle's RSSI stayed at -56 to -61 dBm
+throughout and moved only 3-5 dB between orientations, so it doesn't predict the loss. Every lost
+chunk is whole (the offset jumps by exactly one or more chunk lengths, no partial frame, no CRC
+error), and losses at short range come 3-6 chunks after a delivery pause of 0.4-1.0 s (on iOS
+exactly 5 chunks after a 0.43-0.56 s pause). Reading: link-layer retransmission slows delivery,
+the watch keeps producing, and a short send queue (about 5 chunks) overflows, so the chunk is
+dropped before it reaches the radio and nothing retransmits it. The queue size is inferred, not
+seen; a sniffer would confirm it. The stream has no way to resend a chunk, so a paged FETCH from
+the lost offset is the recovery. [wire]
+
 **Resuming after a link drop.** A dive's `/Data` can be finished in a new session from where a
 dropped stream stopped. Test 2026-10-29 from the Mac (nautic-listen `--resume`), both watches:
 stream 20 s, cancel the connection with no UNSUBSCRIBE or RELEASE, reconnect, Hello, GET the same
