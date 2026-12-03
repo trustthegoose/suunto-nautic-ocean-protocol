@@ -819,6 +819,10 @@ offset  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 2
   is the u16 LE at frame offset 20, and the payload starts at offset 28. [driver] [wire] [max]
 - Stream chunks carry msgid `0000` and the resource's static handle `F0 24 0E`, not the
   `00 24 0E` slot the GET returned. [wire]
+  - So **two clients' /Data streams look identical**: the Suunto app's own stream on a shared link
+    (2026-11-23, Nautic, 455 chunks) carries the same `F0 24 0E` and msgid `0000`, and its GET and
+    SUBSCRIBE replies the same `00 24 0E`. Nothing in the frame says whose stream it is; only the
+    chunk offset (restarting at 0, or not continuing ours) gives it away. [wire]
 - Chunk content after the handle: `02 24` LogDataNotification tag, size word (6.0), then the
   struct: `OFFSET(4) LENGTH(2)` (= `bytes.count`) `PADDING(2) 0C 00 00 00` (the bytes' offset from
   OFFSET) `DATA(LENGTH)`, then one `00` (6.3 below). The two padding bytes take a handful of values
