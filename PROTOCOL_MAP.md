@@ -323,6 +323,7 @@ module as in the headers' generated resource tables: every logbook path has `24`
   `[00|10] 24 <resource>` until RELEASE. `/Data` = `00 24 0E`, `/Summary` = `00 24 12`.
   A second GET while slot `00` is still bound gets `10 24 0E`. [driver] [wire]
 - **Unknown path**: handle `FF FF FF` with status 404. [driver] [wire]
+- **Ocean 2.58.30 renumbered the logbook resources by -3** (Data `24 0B`, Flags `24 0D`, Summary `24 0F`), so take every per-dive handle from the GET reply, never from a table (6.7). [wire]
 - Not releasing the /Data slot made the next dive's GET stream the **previous dive's**
   bytes (fixed in deepsealabs/libdivecomputer#8, libdc-swift 1.17.1). [driver]
 - Stream notifications for /Data carry msgid `0000` and handle `F0 24 0E`, see 6.3. [wire]
@@ -897,6 +898,7 @@ means anything. [driver]
   [driver] [wire]
 - The ids are not universal across firmware: they are assigned per watch from a descriptor
   schema (see the IMU note below). [driver] [schema]
+  Ocean 2.58.30 moved every id from `0B` up by one (6.7). [schema] [wire]
 - `/Descriptors` is itself SBEM0103: records with id 0, each a u16 type id then text, like the
   EON Steel's inline descriptors. It declares `<GRP>` records (ids 1 to 40), `<PTH>` fields and
   `<DELTAREF>` deltas, with ids up to 408 on the Ocean and 405 on the Nautic. On the one dive
@@ -1101,6 +1103,17 @@ setpoints, which u16 is safety stop vs deactivation); GPS altitude, ascent/desce
 descent time/distance, vertical speed, header duration, pause duration, average ventilation
 (possibly computed by the cloud, not stored).
 
+### 6.7 Firmware 2.58.30 (Ocean, December 2026) [wire] [schema]
+
+An Ocean updated from 2.51.28 to 2.58.30 (version read from `/Info`) changed two numbering schemes. A driver written for 2.51 fails on both. No Nautic on 2.58.x has been seen yet.
+
+- **Logbook handles are 3 lower:** UnsynchronisedLogs `24 0A` (was `24 0D`), Data `24 0B` (was `24 0E`), Flags `24 0D` (was `24 10`), Summary `24 0F` (was `24 12`). Entries stays `24 00`. `GET /Data` still answers 200, with handle `00 24 0B`. A driver that then subscribes to a fixed `00 24 0E` gets **404**, so always use the handle from the GET reply (4.5). The Suunto app 3.17.1 uses the new handles. [wire]
+- **Record ids from `0B` up are 1 higher in both `/Data` and `/Summary`:** the firmware inserted a record type at `0B` (`Events SprintLap.Type` in the watch's `/Descriptors`). GPS `0B` -> `0C`, heart rate `0F` -> `10`, `12` -> `13`, depth/status `16` -> `17`, gas switch `1F` -> `20`, header `20` -> `21`, footer `21` -> `22`, IMU `22` -> `23`, features `23` -> `24`. Ids `01` to `0A` did not move. No `0B` record has appeared in the 5 dives read so far. With the ids from `0C` up moved back by one, a 2.58.30 file parses in full with a 2.51 parser (depth, both tanks, heart rate, temperature, GPS fixes). [schema] [wire]
+- **Telling the layouts apart:** the header id alone is ambiguous now, because `21` is the Nautic header on 2.51 and the Ocean header on 2.58. The first record of `/Summary` separates them by id and length: Ocean 2.51 `20`, 410 B; Nautic 2.51 `21`, 561 B; Ocean 2.58 `21`, 410 B. A Nautic on 2.58 would presumably start with `22`. [inferred] The watch's `/Descriptors` give the ids directly. `/Summary` grew from 2,036 to 2,052 B. [wire]
+- **A parser on the old ids walks garbage:** it treats depth records as unknown ids and loses its place. A bounds test written as `offset + header + length > size` wraps in 32-bit arithmetic on a garbage length, so the offset can jump backwards and the walk can loop. In one host it spun for over 20 minutes. Write it as `length > size - offset - header` (6.5). [wire]
+- **What did not change:** the Hello (version 9/9, the same bytes 18-31), the app's `/Flags` PUT marking a dive synced (`01 05 00 03 00`, uint16 3), and the sync sequence apart from the handles. From a Suunto app 3.17.1 sync on iOS 27.3.1, compared with a 2.51.28 sync of September 2026. [wire]
+- **Dives recorded before the update left the list:** before the update the Ocean listed 29 entries; after it, only the dive recorded since. Two old ids still answered: `GET /Data` 200 but SUBSCRIBE 404 even on the right handle, `/Summary` mostly zeros on one and SBEM content on the other, and `Flags` `0x63` on both. A made-up id gets 404. This is unlike the normal removal in 7.3, where an id answers 404. The update is the likely cause, but this isn't proven. A Nautic S with 2 dives on 2.54.12 and none listed on 2.58.30 (deepsealabs/libdc-swift#119) looks the same. **Download every dive before updating the firmware.** [wire]
+
 ## 7. Data map: where each piece of dive data lives
 
 ### 7.1 On the watch (BLE)
@@ -1193,6 +1206,7 @@ Top level `{"Summary": {"Samples": [...]}, "Data": {"Samples": [...]}}`; every s
   full. [wire] (2026-10-15/16)
 - **Nautic: no such cleanup.** Dives 34-35 days older than new tub dives were all kept; its user
   guide's rule is the memory-full one. [wire]
+- **A firmware update can drop the older dives:** after the Ocean's update to 2.58.30, only the dive recorded since then was listed (6.7). [wire]
 - For a host app: on an Ocean, download promptly, and before the watch records anything new if
   the last download is more than a month old. Comparing every listed id and size against the
   host's database catches entries missed by an interrupted run.
@@ -1208,6 +1222,8 @@ Top level `{"Summary": {"Samples": [...]}, "Data": {"Samples": [...]}}`; every s
 | Symptom | Cause | Fixed in |
 |---|---|---|
 | End of large dives missing | 4096-chunk cap on the stream | libdc-swift#60 / 1.16.1 |
+| Ocean 2.58.30: SUBSCRIBE to `/Data` answers 404 after GET 200 | fixed handle `00 24 0E`; the firmware moved Data to `24 0B` (6.7) | use the handle from the GET reply |
+| Ocean 2.58.30: dives decode to nothing or nonsense, or the parser hangs | record ids from `0B` up moved by one; a 32-bit wrap in the bounds test (6.7) | choose the layout by header id and length (deepsealabs/libdivecomputer#24, under review) |
 | /Summary 404 after a long download | a leftover `01` chunk taken as the GET's ACK | message-id matching (#59) |
 | 15 bytes lost per /Summary page | header/CRC kept, offset advanced wrongly | #57 |
 | Newest dives missing from the list | only page 1 (oldest) read | StartAfterId paging (#61) |
