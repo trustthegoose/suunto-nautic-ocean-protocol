@@ -467,8 +467,9 @@ lost offset), the same page form as `/Summary`: 451 data bytes per page, status 
 200. Weak-signal tests (watch in an ESD bag, 2026-10-29): Ocean, one chunk lost at 428,398, 789
 pages, result byte-identical to a full stream of the same dive; Nautic, chunk lost at 269,382, 1,803
 pages over ~6 min with replies up to 4.9 s late, all answered until the link died, the 1,082,535
-bytes read byte-identical to the start of a full stream. Paging runs ~2.5 KB/s against ~7 KB/s for
+bytes read byte-identical to the start of a full stream. In those tests paging ran ~2.5 KB/s against ~7 KB/s for
 the stream. [wire]
+**The Suunto app recovers the same way** (app 3.17.1, iOS 27.3.1, Ocean 2.58.30, 2026-12-30). After a 0.99 s delivery pause, two 278 B chunks were lost: the offset jumped from 680,266 to 681,100. The app sent UNSUBSCRIBE, then 1,278 paged FETCHes from 680,544 (the first lost offset), 451 B a page, up to the dive's end at 1,256,768. Paging ran at ~6.5 kB/s, about the stream's own ~6.3 kB/s on that link. [wire]
 
 **Why chunks are lost: the watch discards what the link can't carry.** Test 2026-11-30, Nautic,
 nRF52840 dongle with Bumble as the only host, 45 ms interval, 1M PHY, one 1,448,914-byte dive per
